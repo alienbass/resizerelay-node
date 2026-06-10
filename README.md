@@ -1,5 +1,7 @@
 # Resize Relay — Node.js SDK
 
+[![npm version](https://img.shields.io/npm/v/resizerelay)](https://www.npmjs.com/package/resizerelay) [![license](https://img.shields.io/npm/l/resizerelay)](./LICENSE)
+
 Official Node.js client for the [Resize Relay API](https://www.resizerelay.com/api-docs): resize images to **exact KB file sizes** and **exact pixel dimensions** — the specs that passport portals, government exam forms, and marketplaces actually enforce.
 
 - **Exact-size engine** — binary-searches encoder quality to hit a KB ceiling (and a floor, for "20–50 KB" style bands), reducing resolution only when unavoidable.
