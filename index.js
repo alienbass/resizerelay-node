@@ -45,19 +45,64 @@ class ResizeRelayError extends Error {
   }
 }
 
-async function toBlob(input) {
-  if (typeof Blob !== "undefined" && input instanceof Blob) return input;
-  if (typeof input === "string") {
-    const buffer = await fs.promises.readFile(input);
-    const type = MIME_BY_EXT[path.extname(input).toLowerCase()] || "application/octet-stream";
-    return new Blob([buffer], { type });
+/**
+ * Detect the image MIME type from magic bytes. The API rejects untyped
+ * uploads, and sniffing beats trusting file extensions.
+ */
+function sniffImageType(bytes) {
+  if (bytes.length < 12) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return "image/png";
   }
-  if (typeof Buffer !== "undefined" && Buffer.isBuffer(input)) return new Blob([input]);
-  if (input instanceof Uint8Array) return new Blob([input]);
-  if (input instanceof ArrayBuffer) return new Blob([input]);
-  throw new TypeError(
-    "Unsupported input — pass a file path, Buffer, Uint8Array, ArrayBuffer, or Blob."
-  );
+  if (
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+    return "image/gif";
+  }
+  // ISO-BMFF "ftyp" box with a HEIC/HEIF brand.
+  if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+    const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    if (["heic", "heix", "hevc", "mif1", "msf1"].includes(brand)) return "image/heic";
+  }
+  return null;
+}
+
+async function toBlob(input) {
+  if (typeof Blob !== "undefined" && input instanceof Blob) {
+    if (input.type) return input;
+    const bytes = new Uint8Array(await input.arrayBuffer());
+    return new Blob([bytes], { type: sniffImageType(bytes) || "application/octet-stream" });
+  }
+
+  let bytes;
+  let extType = null;
+  if (typeof input === "string") {
+    bytes = new Uint8Array(await fs.promises.readFile(input));
+    extType = MIME_BY_EXT[path.extname(input).toLowerCase()] || null;
+  } else if (typeof Buffer !== "undefined" && Buffer.isBuffer(input)) {
+    bytes = new Uint8Array(input);
+  } else if (input instanceof Uint8Array) {
+    bytes = input;
+  } else if (input instanceof ArrayBuffer) {
+    bytes = new Uint8Array(input);
+  } else {
+    throw new TypeError(
+      "Unsupported input — pass a file path, Buffer, Uint8Array, ArrayBuffer, or Blob."
+    );
+  }
+
+  const type = sniffImageType(bytes) || extType;
+  if (!type) {
+    throw new TypeError(
+      "Could not detect the image type — input doesn't look like a JPEG, PNG, WebP, GIF, or HEIC."
+    );
+  }
+  return new Blob([bytes], { type });
 }
 
 function headerInt(response, name) {
